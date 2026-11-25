@@ -1,0 +1,57 @@
+# 依赖
+node_modules/
+
+# 本机数据 / 登录 Cookie / 歌单
+data/
+
+# 打包产物（约 700MB，不进 Git）
+dist/
+_dist_*
+*.exe
+
+# 本地备份 / 参考 / 临时文件
+backup/
+.ref/
+.zcode/
+tmp/
+foo/
+*.log
+cappella-build.log
+monet-build.log
+monet-style-build.log
+redesign-build.log
+redesign-final.log
+still-build.log
+vertical-build.log
+vertical2-build.log
+vertical3-build.log
+
+# 第三方二进制（cloudflared 等，自行下载）
+bin/
+
+# PV Tool 运行时：许可证仅限个人本地使用，不随公开仓库分发
+public/vendor/pvtool/
+
+# 设计概念稿里含用户歌单封面，公开仓库不收录
+design/concepts/
+
+# 内部开发记录（含本机路径 / 实验历史）
+docs/
+PROJECT_NOTES.md
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 临时脚本
+scripts/tmp-*.js
+scripts/reload*.js
+
+# 一次性调试脚本
+_g1.js
+_pf.js
+scripts/patch_*.py
+scripts/cdwall.css

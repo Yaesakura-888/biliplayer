@@ -1,0 +1,27 @@
+Folia runtimes / visualizers — bundled with BiliPlayer
+======================================================
+
+Folia version: 0.7.29
+Upstream: https://github.com/chthollyphile/folia-major
+Tag: v0.7.29
+Commit: 4c4c3c3befee3f3305832fff958f14167e8d7537
+License: GNU Affero General Public License v3.0 (AGPL-3.0)
+
+These files were extracted from the official Folia 0.7.29 Windows desktop
+build (resources/app.asar) on 2026-11-19. They are distributed as part of
+BiliPlayer under AGPL-3.0, following the Folia maintainer's condition that
+the whole integrated BiliPlayer project is AGPL-3.0 and the corresponding
+source is provided. See FOLIA-PROVENANCE.md in the BiliPlayer repository.
+Authorization thread: https://github.com/chthollyphile/folia-major/issues/1344
+
+The original Folia copyright and license notices remain in the extracted
+files and in the licenses/ directory.
+
+Local modification (2026-11-19):
+  assets/noLyricLines-Dn3DI4dd.js
+  Inserted `globalThis.__FoliaCreateRoot=e.createRoot,` immediately before
+  `e.hydrateRoot=function` to expose Folia's bundled ReactDOM createRoot for
+  mounting the original React visualizers (Tilt / Claddagh / Cadenza) inside
+  BiliPlayer. No Folia code is relicensed.
+
+Patch helper: patches/apply-folia-createroot.mjs
