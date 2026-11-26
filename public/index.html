@@ -7,6 +7,10 @@
 <title>哔哩播放器 · B站歌单播放器</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='5' width='20' height='15' rx='4' fill='%23fb7299'/%3E%3Cpath d='M7 2l3 3M17 2l-3 3' stroke='%23fb7299' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3Cpath d='M10 10.5v4l3.5-2z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/cdshelf.css">
+<link rel="stylesheet" href="css/room-watch.css">
+<link rel="stylesheet" href="css/jizura-fonts.css">
+<link rel="stylesheet" href="css/jizura.css">
 </head>
 <body>
 <div id="fullbg" aria-hidden="true"></div>
@@ -101,6 +105,7 @@
 <div id="modal-root"></div>
 <div id="pop-root"></div>
 <div id="toast-root"></div>
+<div id="room-hud" class="room-hud hidden"><div class="room-hud-card"><div class="room-hud-count" id="room-hud-count"></div><div class="room-hud-main" id="room-hud-main"></div><div class="room-hud-sub" id="room-hud-sub"></div></div></div>
 
 <script src="vendor/qrcode.js" onerror="window.__qrMissing=true"></script>
 <script src="js/api.js"></script>
@@ -108,6 +113,7 @@
 <script src="js/player.js"></script>
 <script src="js/lyricmv.js"></script>
 <script src="js/folia-bridge.js"></script>
+<script src="js/jizura-bridge.js"></script>
 <script src="js/app.js"></script>
 <script src="js/room.js"></script>
 </body>

@@ -29,9 +29,6 @@ vertical3-build.log
 # 第三方二进制（cloudflared 等，自行下载）
 bin/
 
-# PV Tool 运行时：许可证仅限个人本地使用，不随公开仓库分发
-public/vendor/pvtool/
-
 # 设计概念稿里含用户歌单封面，公开仓库不收录
 design/concepts/
 

@@ -14,9 +14,9 @@
 - 纯听 / 看视频模式切换，保持播放进度
 - 歌词匹配、逐行 / 逐字高亮、偏移校准、手动导入 / 导出
 - 音效：EQ、动态、空间、混响、耳机校准等
-- 一起听：房主本地 WebSocket，可选 cloudflared 公网隧道
+- 一起听 / 一起看：房主本地 WebSocket，可选 cloudflared 公网隧道；一起看会同步视频播放、暂停、进度、模式、倍速、画质、弹幕、缓冲等待、控制申请和邀请深链；状态增量同步
 - 网易云歌单导入、网易云歌词源
-- 可选：动态歌词 MV（需要本地放置 Folia / PV Tool 运行时，见下）
+- 可选：动态歌词 MV（Folia / PV Tool / JIZURA 字面；JIZURA 引擎已内置，支持预设、换版、锁定、收藏、下一首预构建、全局追拍、分段 BPM、调性分析、标题卡/真透明纯歌词/封面融合）
 
 ## 环境
 
@@ -38,7 +38,7 @@ npm run start:web  # 纯网页模式，浏览器打开 http://127.0.0.1:8899
 npm run dist
 ```
 
-输出到 `dist/BiliPlayer-win32-x64/`。打包脚本会把 `bin/` 作为额外资源复制；如果没有 `bin/cloudflared.exe`，一起听的公网隧道不可用，局域网 / Tailscale 仍然可用。
+输出到 `dist/BiliPlayer-win32-x64/`。打包脚本会把 `bin/` 作为额外资源复制；如果没有 `bin/cloudflared.exe`，一起听/一起看的公网隧道不可用，局域网 / Tailscale 仍然可用。
 
 ## 数据与隐私
 
@@ -49,8 +49,8 @@ npm run dist
 ## 第三方运行时
 
 - **Folia 0.7.29**：随仓库包含，AGPL-3.0。来源、修改和构建说明见 [FOLIA-PROVENANCE.md](./FOLIA-PROVENANCE.md)。
-- **PV Tool**：仓库不包含 `public/vendor/pvtool/`。它的 Non-Commercial License 仍需要作者单独许可；在拿到书面许可前，公开版本只保留基础播放与 Folia 样式，PV Tool 相关样式需要使用者自行准备。
-- **cloudflared**：仓库不包含 `bin/cloudflared.exe`，可从 Cloudflare 官方下载；没有它时，一起听的公网隧道不可用，局域网 / Tailscale 仍然可用。
+- **PV Tool**：随仓库包含 `public/vendor/pvtool/`，Non-Commercial License；作者已允许使用，按许可证随非商业项目分发，详见 [PV-TOOL-PROVENANCE.md](./PV-TOOL-PROVENANCE.md)。
+- **cloudflared**：仓库不包含 `bin/cloudflared.exe`，可从 Cloudflare 官方下载；没有它时，一起听/一起看的公网隧道不可用，局域网 / Tailscale 仍然可用。
 
 ## 目录
 
@@ -67,7 +67,9 @@ server.js       本地 HTTP / 流代理
 
 - **BiliPlayer：AGPL-3.0**，见 [LICENSE](./LICENSE)。
 - **Folia：AGPL-3.0**，随仓库包含；对应源码、tag/commit、补丁和构建方式见 [FOLIA-PROVENANCE.md](./FOLIA-PROVENANCE.md)。
-- **PV Tool：Non-Commercial License**，不随仓库包含；如需公开分发，必须先取得作者书面许可。
+- **JIZURA：MIT**，随仓库包含；来源、构建和字体说明见 [JIZURA-PROVENANCE.md](./JIZURA-PROVENANCE.md)。
+- **jizura-sync：MIT**，歌词分段算法参考；见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- **PV Tool：Non-Commercial License**，随仓库包含；作者已允许使用，按许可证随非商业项目分发，详见 [PV-TOOL-PROVENANCE.md](./PV-TOOL-PROVENANCE.md)。
 - `NeteaseCloudMusicApi`、`ws`、Electron 等依赖遵循各自许可证。
 
 详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

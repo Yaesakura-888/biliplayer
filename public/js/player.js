@@ -983,6 +983,18 @@ const Player = (function () {
     } catch (e) { /* notify 已处理 */ }
   }
 
+  function setModeSilent(m) {
+    if (m === S.mode) return false;
+    if (S.dashAV && m !== 'video') {
+      S.dashAV = false; stopDashSync();
+      try { video.pause(); video.muted = false; } catch (e) {}
+    }
+    S.mode = m;
+    S.slot = m === 'video' ? 'b' : 'a';
+    localStorage.setItem('bp.mode', m);
+    return true;
+  }
+
   function setPlaymode(pm) {
     S.playmode = pm;
     localStorage.setItem('bp.playmode', pm);
@@ -1052,5 +1064,5 @@ const Player = (function () {
     });
   });
 
-  return { S, audio, video, hooks, cur, activeEl, otherEl, setQueue, insertAfterCurrent, playCurrent, toggle, step, seek, setVolume, volume, fadeMs: () => fadePref, setFadeMs, loudTarget: () => loudTarget, setLoudTarget, loudPeakCeil: () => loudPeakCeil, setLoudPeakCeil, setMode, setPlaymode, mountVideo, unmountVideo, getSpectrum: spectrum, resumeAudio, audioState: () => (audioCtx ? audioCtx.state : 'none'), applyUserSpeed: () => { try { if (S.dashAV) { applyRate(audio); applyRate(video); } else { const el = activeEl(); if (el && el.src) applyRate(el); } } catch (e) {} }, crossfadeTo, crossfadeToBuffer, ensureCid, pickMedia: pickPlayableMedia, neMedia, eqState: () => ({ a: eqA ? eqA.gain.value : null, b: eqB ? eqB.gain.value : null }), audioDebug: () => ({ ctx: audioCtx ? audioCtx.state : 'none', sampleRate: audioCtx ? audioCtx.sampleRate : null, baseLatency: audioCtx && audioCtx.baseLatency != null ? +audioCtx.baseLatency.toFixed(4) : null, outputLatency: audioCtx && audioCtx.outputLatency != null ? +audioCtx.outputLatency.toFixed(4) : null, activeLoud: activeEl()._loud ? { key: activeEl()._loud.key, gDb: +activeEl()._loud.gDb.toFixed(2), locked: activeEl()._loud.locked, peak: +(activeEl()._loud.peak || 0).toFixed(3), peakCapDb: +capDbByPeak(99, activeEl()._loud.peak || 0).toFixed(2), lufs: activeEl()._loud.lufs != null ? +activeEl()._loud.lufs.toFixed(2) : null, target: loudTarget, peakCeil: loudPeakCeil, fadeMs: fadePref } : null, master: gainNode ? gainNode.gain.value : null, eqA: eqA ? eqA.gain.value : null, eqB: eqB ? eqB.gain.value : null, ga: gainA ? gainA.gain.value : null, gb: gainB ? gainB.gain.value : null, normA: normA ? +normA.gain.value.toFixed(3) : null, normB: normB ? +normB.gain.value.toFixed(3) : null, loudA: audio._loud ? { key: audio._loud.key, gDb: +audio._loud.gDb.toFixed(2), locked: audio._loud.locked } : null, loudB: video._loud ? { key: video._loud.key, gDb: +video._loud.gDb.toFixed(2), locked: video._loud.locked } : null }) };
+  return { S, audio, video, hooks, cur, activeEl, otherEl, setQueue, insertAfterCurrent, playCurrent, toggle, step, seek, setVolume, volume, fadeMs: () => fadePref, setFadeMs, loudTarget: () => loudTarget, setLoudTarget, loudPeakCeil: () => loudPeakCeil, setLoudPeakCeil, setMode, setModeSilent, setPlaymode, mountVideo, unmountVideo, getSpectrum: spectrum, resumeAudio, audioState: () => (audioCtx ? audioCtx.state : 'none'), applyUserSpeed: () => { try { if (S.dashAV) { applyRate(audio); applyRate(video); } else { const el = activeEl(); if (el && el.src) applyRate(el); } } catch (e) {} }, crossfadeTo, crossfadeToBuffer, ensureCid, pickMedia: pickPlayableMedia, neMedia, eqState: () => ({ a: eqA ? eqA.gain.value : null, b: eqB ? eqB.gain.value : null }), audioDebug: () => ({ ctx: audioCtx ? audioCtx.state : 'none', sampleRate: audioCtx ? audioCtx.sampleRate : null, baseLatency: audioCtx && audioCtx.baseLatency != null ? +audioCtx.baseLatency.toFixed(4) : null, outputLatency: audioCtx && audioCtx.outputLatency != null ? +audioCtx.outputLatency.toFixed(4) : null, activeLoud: activeEl()._loud ? { key: activeEl()._loud.key, gDb: +activeEl()._loud.gDb.toFixed(2), locked: activeEl()._loud.locked, peak: +(activeEl()._loud.peak || 0).toFixed(3), peakCapDb: +capDbByPeak(99, activeEl()._loud.peak || 0).toFixed(2), lufs: activeEl()._loud.lufs != null ? +activeEl()._loud.lufs.toFixed(2) : null, target: loudTarget, peakCeil: loudPeakCeil, fadeMs: fadePref } : null, master: gainNode ? gainNode.gain.value : null, eqA: eqA ? eqA.gain.value : null, eqB: eqB ? eqB.gain.value : null, ga: gainA ? gainA.gain.value : null, gb: gainB ? gainB.gain.value : null, normA: normA ? +normA.gain.value.toFixed(3) : null, normB: normB ? +normB.gain.value.toFixed(3) : null, loudA: audio._loud ? { key: audio._loud.key, gDb: +audio._loud.gDb.toFixed(2), locked: audio._loud.locked } : null, loudB: video._loud ? { key: video._loud.key, gDb: +video._loud.gDb.toFixed(2), locked: video._loud.locked } : null }) };
 })();

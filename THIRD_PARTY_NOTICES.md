@@ -5,10 +5,12 @@
 ## 随仓库包含
 
 - **Folia 0.7.29** — AGPL-3.0。`public/vendor/folia/` 随仓库分发；对应源码、tag/commit、本地补丁和构建方式见 `FOLIA-PROVENANCE.md`。Folia 的许可证和版权声明保留在 `public/vendor/folia/licenses/` 与 `public/vendor/folia/NOTICE.txt`。
+- **JIZURA v0.13.0** — MIT，Copyright (c) 2026 hakoniwa。`public/vendor/jizura/` 随仓库分发；许可证见 `public/vendor/jizura/LICENSE`，来源与集成说明见 `JIZURA-PROVENANCE.md`。显示字体 Dela Gothic One / Zen Old Mincho / IBM Plex Mono / Noto Sans JP / Noto Serif JP 已随 `public/fonts/jizura/` 分发（SIL OFL 1.1，许可证见 `public/fonts/jizura/licenses/`）；其余字体通过 Google Fonts 按需加载。
+- **jizura-sync** — MIT，Copyright (c) 2026 Saqoosha。歌词分段/段落转换算法参考：https://github.com/Saqoosha/jizura-sync。
+- **PV Tool** — Non-Commercial License。`public/vendor/pvtool/` 随仓库分发；作者已允许使用，按许可证随非商业项目分发。许可证见 `public/vendor/pvtool/LICENSE.txt`，许可与集成说明见 `PV-TOOL-PROVENANCE.md`。
 
 ## 不随仓库分发
 
-- **PV Tool** — Non-Commercial License。仓库不包含 `public/vendor/pvtool/`。仅可在其许可证允许的非商业场景下本地使用；公开分发前需要作者书面许可。
 - **cloudflared** — 仓库不包含 `bin/cloudflared.exe`，请从 Cloudflare 官方发布页下载。
 
 ## 依赖

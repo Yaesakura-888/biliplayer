@@ -1,5 +1,5 @@
 'use strict';
-/* 一起听房间服务：独立 WebSocket 端口（默认 8900），只转发房间状态/控制/聊天。
+/* 一起听/一起看房间服务：独立 WebSocket 端口（默认 8920），只转发房间状态/控制/聊天。
    不代理媒体、不接触 B 站/网易云 Cookie；客人各自本地拉流。
    房主令牌只通过本机 /api/room/start 返回，不上公网。 */
 const os = require('os');
@@ -22,6 +22,12 @@ class RoomServer {
     this.hb = null;
     this._starting = null;
   }
+  setApiRange(from, to) { this.apiFrom = from; this.apiTo = to; }
+  portFreeForRoom(p) {
+    const a = Number(this.apiFrom), b = Number(this.apiTo);
+    if (!a || !b) return true;
+    return p < a || p > b;
+  }
   ips() {
     const out = [];
     const ifs = os.networkInterfaces();
@@ -36,7 +42,7 @@ class RoomServer {
   }
   members() {
     if (!this.room) return [];
-    return [...this.room.clients.values()].map(c => ({ id: c.id, name: c.name, role: c.role }));
+    return [...this.room.clients.values()].map(c => ({ id: c.id, name: c.name, role: c.role, status: c.status || null }));
   }
   status() {
     return {
@@ -55,8 +61,9 @@ class RoomServer {
     this._starting = new Promise((resolve, reject) => {
       const code = crypto.randomBytes(3).toString('hex').toUpperCase();
       const hostToken = crypto.randomBytes(16).toString('hex');
-      const room = { code, hostToken, host: null, clients: new Map(), state: null, chat: [], hostGraceTimer: null, requests: new Map() };
-      let port = parseInt(process.env.BP_ROOM_PORT, 10) || 8900;
+      const room = { code, hostToken, host: null, clients: new Map(), state: null, chat: [], hostGraceTimer: null, requests: new Map(), controls: new Map(), queue: null, queueVersion: 0 };
+      let port = parseInt(process.env.BP_ROOM_PORT, 10) || 8920; // 避开应用 API 端口 8899–8919
+      while (!this.portFreeForRoom(port) && port < 8940) port++;
       const tryPort = () => {
         const wss = new WebSocketServer({ host: '0.0.0.0', port });
         wss.once('listening', () => {
@@ -70,7 +77,7 @@ class RoomServer {
         });
         wss.once('error', (e) => {
           try { wss.close(); } catch (err) {}
-          if (e && e.code === 'EADDRINUSE' && port < 8915) { port++; tryPort(); }
+          if (e && e.code === 'EADDRINUSE' && port < 8939) { port++; tryPort(); }
           else { this._starting = null; reject(e); }
         });
       };
@@ -126,7 +133,7 @@ class RoomServer {
       if (role === 'host') this.room.host = client;
       this.send(ws, {
         type: 'welcome', clientId: id, role, code: this.room.code, name,
-        members: this.members(), chat: this.room.chat, state: this.room.state, requests: [...this.room.requests.values()], serverTime: Date.now()
+        members: this.members(), chat: this.room.chat, state: this.room.state, requests: [...this.room.requests.values()], controls: [...this.room.controls.values()], serverTime: Date.now()
       });
       this.broadcast({ type: 'members', members: this.members(), serverTime: Date.now() });
       if (role === 'host') this.broadcast({ type: 'host-online', serverTime: Date.now() });
@@ -139,13 +146,57 @@ class RoomServer {
     }
     if (msg.type === 'state') {
       if (c.role !== 'host' || !msg.state || typeof msg.state !== 'object') return;
-      this.room.state = msg.state;
-      this.broadcast({ type: 'state', state: msg.state, serverTime: Date.now() });
+      const wire = msg.state;
+      if (Array.isArray(wire.queue)) {
+        this.room.queue = wire.queue;
+        this.room.queueVersion = Number(wire.queueVersion) || 0;
+        this.room.state = wire;
+      } else {
+        this.room.state = Object.assign({}, wire, { queue: this.room.queue, queueVersion: this.room.queueVersion });
+      }
+      this.broadcast({ type: 'state', state: wire, serverTime: Date.now() });
       return;
     }
     if (msg.type === 'ready') {
       if (c.role !== 'guest') return;
       this.broadcast({ type: 'ready', clientId: c.id, name: c.name, track: String(msg.track || '').slice(0, 80), serverTime: Date.now() });
+      return;
+    }
+    if (msg.type === 'status') {
+      if (c.role !== 'guest') return;
+      c.status = {
+        buffering: !!msg.buffering,
+        ready: !!msg.ready,
+        drift: Math.max(-60, Math.min(60, Number(msg.drift) || 0)),
+        rtt: Math.max(0, Math.min(9999, Number(msg.rtt) || 0)),
+        at: Date.now()
+      };
+      this.broadcast({ type: 'members', members: this.members(), serverTime: Date.now() });
+      return;
+    }
+    if (msg.type === 'host-buffering') {
+      if (c.role !== 'host') return;
+      this.broadcast({ type: 'host-buffering', buffering: !!msg.buffering, serverTime: Date.now() });
+      return;
+    }
+    if (msg.type === 'control-request') {
+      if (c.role !== 'guest') return;
+      if (this.room.controls.size >= 5) return this.send(ws, { type: 'error', message: '控制申请已满，等房主处理一下' });
+      const action = String(msg.action || '');
+      if (!['toggle', 'seek', 'next', 'prev'].includes(action)) return;
+      const value = action === 'seek' ? Math.max(0, Math.min(86400, Number(msg.value) || 0)) : 0;
+      const id = crypto.randomBytes(4).toString('hex');
+      const req = { id, name: c.name, fromId: c.id, action, value, at: Date.now() };
+      this.room.controls.set(id, req);
+      this.broadcast({ type: 'control-request', request: req, serverTime: Date.now() });
+      return;
+    }
+    if (msg.type === 'control-result') {
+      if (c.role !== 'host' || !msg.id) return;
+      const req = this.room.controls.get(msg.id);
+      if (!req) return;
+      this.room.controls.delete(msg.id);
+      this.broadcast({ type: 'control-result', id: msg.id, accept: !!msg.accept, by: c.name, fromId: req.fromId, name: req.name, action: req.action, value: req.value, serverTime: Date.now() });
       return;
     }
     if (msg.type === 'loadError') {
@@ -200,6 +251,7 @@ class RoomServer {
     this.room.clients.delete(c.id);
     if (c.role === 'guest') {
       for (const [id, r] of this.room.requests) if (r.fromId === c.id) this.room.requests.delete(id);
+      for (const [id, r] of this.room.controls) if (r.fromId === c.id) this.room.controls.delete(id);
     }
     const wasHost = c.role === 'host' && this.room.host && this.room.host.id === c.id;
     if (wasHost) {
@@ -214,6 +266,7 @@ class RoomServer {
       }, 20000);
     }
     this.broadcast({ type: 'members', members: this.members(), serverTime: Date.now() });
+    this.broadcast({ type: 'member-left', clientId: c.id, name: c.name, role: c.role, serverTime: Date.now() });
   }
   heartbeat() {
     if (!this.room) return;
@@ -228,6 +281,7 @@ class RoomServer {
     if (this.room) {
       if (this.room.hostGraceTimer) { clearTimeout(this.room.hostGraceTimer); this.room.hostGraceTimer = null; }
       this.room.requests.clear();
+      this.room.controls.clear();
       try { this.broadcast({ type: 'host-left', serverTime: Date.now() }); } catch (e) {}
       for (const c of this.room.clients.values()) { try { c.ws.close(); } catch (e) {} }
     }

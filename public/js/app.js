@@ -154,6 +154,7 @@ const MV_STYLE_DEFS = [
   { id: 'pvharu', label: '春日', desc: 'PV Tool 试点' },
   { id: 'pvcyber', label: '赛博', desc: 'PV Tool 试点' },
   { id: 'pvweb', label: '蛛网', desc: 'PV Tool 试点' },
+  { id: 'jizura', label: '字面', desc: 'JIZURA 文字PV' },
 ];
 const MV_STYLE_IDS = new Set(MV_STYLE_DEFS.map(x => x.id));
 const MV_MOODS = ['auto', 'dream', 'night', 'rain', 'warm', 'neon', 'cover', 'lineart'];
@@ -239,7 +240,10 @@ function updateAiTag() {
     if (th) {
       const tt = th[App.mv.tone] || th.dark || th.light || {};
       tag.textContent = '✨ ' + (tt.name || th.name) + (App.mv.segments ? ' · 分词' : '');
-      tag.title = (tt.description || th.description || '') + (App.mv.segments ? ' · AI 按语义切分歌词' : '') + (App.mv.bpmInfo ? ' · ' + Math.round(App.mv.bpmInfo.bpm) + ' BPM' : '');
+      const bi = App.mv.bpmInfo;
+      const bpmTxt = bi ? (' · ' + Math.round(bi.bpm) + ' BPM' + (bi.bpmMax - bi.bpmMin >= 2 ? '（分段 ' + Math.round(bi.bpmMin) + '–' + Math.round(bi.bpmMax) + '）' : '')) : '';
+      const keyTxt = bi && bi.keyLabel ? (' · ' + bi.keyLabel) : '';
+      tag.title = (tt.description || th.description || '') + (App.mv.segments ? ' · AI 按语义切分歌词' : '') + bpmTxt + keyTxt;
       tag.classList.remove('hidden');
     } else {
       tag.textContent = '';
@@ -579,13 +583,66 @@ function setDirector(on, quiet) {
     if (App.mv.directorBase && App.mv.style !== App.mv.directorBase) crossfadeTo(App.mv.directorBase);
   }
 }
+function rgbHex(c) {
+  if (Array.isArray(c)) return '#' + c.map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
+  return typeof c === 'string' ? c : '';
+}
+function syncJizuraTune(s) {
+  if (!s) return;
+  const box = document.querySelector('[data-tune-group="jizura"]');
+  if (!box) return;
+  const fill = (sel, items, value, autoLabel) => {
+    if (!sel) return;
+    const cur = sel.value;
+    const opts = (autoLabel ? '<option value="">' + autoLabel + '</option>' : '') +
+      (items || []).map(x => '<option value="' + esc(x.id) + '">' + esc(x.label || x.id) + '</option>').join('');
+    if (sel.innerHTML !== opts) sel.innerHTML = opts;
+    const want = value || '';
+    if (want && !(items || []).some(x => x.id === want)) sel.value = cur || '';
+    else sel.value = want;
+  };
+  const opts = s.options || {};
+  const presetBox = box.querySelector('[data-jz-presets]');
+  if (presetBox) presetBox.innerHTML = (opts.presets || []).map(p => '<button class="jz-preset' + (p.id === s.preset ? ' active' : '') + '" data-action="jizura-preset" data-preset="' + p.id + '" title="' + esc(p.label) + '"><span class="jz-preset-thumb preset-' + p.id + '"></span><b>' + esc(p.label) + '</b></button>').join('');
+  fill(box.querySelector('[data-jz="style"]'), opts.styles || [], s.style, '自动');
+  fill(box.querySelector('[data-jz="mood"]'), opts.moods || [], s.mood, '自动');
+  for (const k of ['density', 'glitch', 'decor']) {
+    const inp = box.querySelector('[data-jz-fx="' + k + '"]');
+    const val = s.fx && s.fx[k] != null ? s.fx[k] : 0.55;
+    if (inp) inp.value = String(val);
+    const em = box.querySelector('[data-jz-val="' + k + '"]');
+    if (em) em.textContent = Number(val).toFixed(2);
+  }
+  const title = box.querySelector('[data-jz-opt="title"]');
+  if (title) title.checked = !!s.titleCard;
+  const overlay = box.querySelector('[data-jz-opt="overlay"]');
+  if (overlay) overlay.checked = !!s.overlay;
+  const fusion = box.querySelector('[data-jz-opt="fusion"]');
+  if (fusion) fusion.checked = !!s.fusion;
+  const theme = box.querySelector('[data-jz-opt="theme"]');
+  if (theme) theme.checked = !!s.themeColors;
+  const lock = box.querySelector('[data-action="jizura-lock"]');
+  if (lock) { lock.textContent = s.locked ? '已锁定' : '锁定'; lock.classList.toggle('active', !!s.locked); }
+  const fav = box.querySelector('[data-action="jizura-fav"]');
+  if (fav) { fav.textContent = s.favorite ? '已收藏' : '收藏'; fav.classList.toggle('active', !!s.favorite); }
+  const st = box.querySelector('[data-jz-status]');
+  const bpmTxt = s.bpm ? (' · ' + s.bpm + ' BPM' + (s.tempoSegments > 1 && s.bpmMax - s.bpmMin >= 2 ? ' · 分段 ' + s.bpmMin + '–' + s.bpmMax : '')) : '';
+  const keyTxt = s.keyLabel && s.keyConfidence >= 0.15 ? (' · ' + s.keyLabel) : '';
+  if (st) st.textContent = s.building ? '正在构建 JIZURA 画面…' : ('seed ' + s.seed + ' · 第 ' + (s.historyIndex + 1) + '/' + Math.max(1, s.historyLength) + ' 版' + (s.lastBuildMs ? ' · plan ' + s.lastBuildMs + 'ms' : '') + bpmTxt + keyTxt + (s.locked ? ' · 已锁定' : ''));
+  const favs = box.querySelector('[data-jz-favs]');
+  if (favs) {
+    favs.innerHTML = (s.favoritesForTrack || []).map(f => '<span class="jz-fav"><button class="btn" data-action="jizura-fav-use" data-seed="' + f.seed + '" title="' + esc(f.title || '') + '">★ ' + f.seed + '</button><button class="jz-fav-del" data-action="jizura-fav-del" data-seed="' + f.seed + '" title="删除收藏">×</button></span>').join('');
+  }
+}
+
 function updateTunePanel() {
   const box = document.getElementById('mv-tune');
   if (!box) return;
   const st = App.mv.style;
-  const show = st === 'flow' || st === 'vertical';
+  const show = st === 'flow' || st === 'vertical' || st === 'jizura';
   box.classList.toggle('hidden', !show);
   if (!show) return;
+  if (st === 'jizura' && window.JizuraBridge) syncJizuraTune(JizuraBridge.getState());
   const title = document.getElementById('mv-tune-title');
   if (title) title.textContent = mvStyleLabel(st);
   box.querySelectorAll('[data-tune-group]').forEach(g => g.classList.toggle('hidden', g.dataset.tuneGroup !== st));
@@ -620,6 +677,7 @@ function setMVStyle(style, keepTransition) {
   const panel = document.getElementById('mv-style-panel');
   if (panel) panel.classList.add('hidden');
   if (window.FoliaBridge) FoliaBridge.setStyle(App.mv.style);
+  if (window.JizuraBridge) JizuraBridge.setStyle(App.mv.style);
   syncMVSubtitle();
   syncMVInstrumental();
 }
@@ -627,7 +685,10 @@ function toggleMVStylePanel() {
   const panel = document.getElementById('mv-style-panel');
   if (!panel) return;
   panel.classList.toggle('hidden');
-  if (!panel.classList.contains('hidden')) updateTunePanel();
+  if (!panel.classList.contains('hidden')) {
+    if (window.JizuraBridge && JizuraBridge.preload) JizuraBridge.preload();
+    updateTunePanel();
+  }
 }
 
 /* MV 背景视频：B站曲目把原视频静音垫在歌词后，按音频时钟对齐 */
@@ -756,6 +817,8 @@ function syncMV() {
   }
   syncMVVideo();
   if (window.FoliaBridge) FoliaBridge.sync();
+  if (window.JizuraBridge) JizuraBridge.sync();
+  if (window.JizuraBridge && App.mv.on && App.mv.style === 'jizura') setTimeout(prebuildNextJizura, 1200);
   const FOLIA_STYLES = new Set(['lumiere', 'hanabi', 'poem', 'tempera', 'confess', 'cloud', 'fog', 'ring', 'cadenza', 'chat', 'cinema', 'monet', 'pvharu', 'pvcyber', 'pvweb']);
   const foliaStyle = on && FOLIA_STYLES.has(App.mv.style) ? App.mv.style : '';
   if (App._foliaCheckStyle !== foliaStyle) {
@@ -788,6 +851,7 @@ function toggleMV() {
   if (App.mv.on) {
     state.npInfoTab = 'lyric';
     loadLyricsIfNeeded();
+    if (window.JizuraBridge && JizuraBridge.preload) JizuraBridge.preload();
   }
   if (!App.mv.on) document.body.classList.remove('mv-chorus');
   syncMV();
@@ -1179,9 +1243,9 @@ function renderView() {
   else if (v.name === 'nowplaying') html = viewNowplaying();
   $('#view').innerHTML = `<div class="view-fade">${html}</div>`;
   if (v.name === 'pldetail' && state.cdMode && state.playlist && state.playlist.items.length) {
-    setupRlStage();
+    setupCdShelf();
   } else {
-    stopRlStage();
+    stopCdShelf();
   }
   if (v.name === 'nowplaying' && Player.S.mode === 'video') {
     const m = $('#np-video');
@@ -1782,13 +1846,12 @@ function viewPlDetail() {
     `<button class="btn primary" data-action="nav" data-view="search">去搜索</button>`);
 
   if (state.cdMode) {
-    return `<div class="rlstage" id="cdstage">
-      <div class="cdbg" id="cdbg"><div class="cdbg-layer"></div><div class="cdbg-layer"></div></div>
-      <div class="cdscroller" id="cdscroller"><div class="cdtrack" id="cdtrack"></div></div>
-      <div class="rl-head">
+    return `<div class="cdroom" id="cdroom">
+      <div class="cdroom-bg" id="cd3-bg"><div class="cdroom-bg-layer"></div><div class="cdroom-bg-layer"></div></div>
+      <div class="cdroom-head">
         <div class="cap">MUSIC DATABASE / ${esc(stripEm(pl.name))}</div>
-        <div class="rl-head-name">${esc(stripEm(pl.name))}</div>
-        <div class="rl-links">
+        <div class="cdroom-title">${esc(stripEm(pl.name))}</div>
+        <div class="cdroom-links">
           <span data-action="back">← 返回上一级</span>
           <span data-action="play-all">播放全部 →</span>
           <span data-action="pl-view" data-mode="list">列表视图</span>
@@ -1796,11 +1859,48 @@ function viewPlDetail() {
           <span data-action="pl-del" data-id="${pl.id}">删除歌单</span>
         </div>
       </div>
-      <div class="rl-info" id="cdinfo"></div>
-      <div class="rl-nav">
-        <div class="rl-nav-seg">TRACK&nbsp;&nbsp;<b id="rl-row">01</b>&nbsp;/&nbsp;${String(pl.items.length).padStart(2, '0')}</div>
-        <div class="rl-nav-seg">滚轮 / 拖动浏览 · 点击CD播放</div>
+      <div class="cdroom-main">
+        <div class="cdscene" id="cdscene">
+          <div class="cd3-case" id="cdcase">
+            <div class="cd3-case-back">
+              <div class="cd3-back-paper">
+                <img class="cd3-back-cover" id="cd3-back-img" alt="">
+                <div class="cd3-back-shade"></div>
+                <div class="cd3-back-title" id="cd3-back-title"></div>
+                <div class="cd3-back-barcode"></div>
+                <div class="cd3-back-foot">BILIPLAYER · COMPACT DISC</div>
+              </div>
+            </div>
+            <div class="cd3-case-edge top"></div>
+            <div class="cd3-case-edge bottom"></div>
+            <div class="cd3-case-edge right"></div>
+            <div class="cd3-case-hinge"></div>
+            <div class="cd3-case-tray">
+              <div class="cd3-tray-ring"></div>
+              <div class="cd3-spindle"></div>
+              <div class="cd3-disc" id="cddisc"><div class="cd3-disc-label"><img id="cddisc-img" alt=""></div></div>
+            </div>
+            <div class="cd3-case-front" id="cdfront">
+              <div class="cdfront-out">
+                <img id="cdfront-img" alt="" draggable="false">
+                <div class="cdfront-glare"></div>
+                <div class="cdfront-meta"><span id="cdfront-no"></span><b id="cdfront-title"></b></div>
+              </div>
+              <div class="cdfront-in">
+                <div class="cdin-cap">LINER NOTES</div>
+                <div class="cdin-title" id="cdin-title"></div>
+                <div class="cdin-list" id="cdin-list"></div>
+                <div class="cdin-foot">BILIPLAYER · CD</div>
+              </div>
+            </div>
+            <div class="cd3-case-spine"><span id="cdspine-title"></span></div>
+          </div>
+          <div class="cd3-case-shadow"></div>
+          <div class="cdscene-hint">拖动 360° 旋转 · 点击盒盖开合 · 点击碟片播放</div>
+        </div>
+        <aside class="cdroom-info" id="cd3-info"></aside>
       </div>
+      <div class="cdshelf-wrap"><div class="cdshelf" id="cd3-shelf"></div></div>
     </div>`;
   }
   const rows = pl.items.map((it, i) => `
@@ -1864,9 +1964,9 @@ function cdScrollTopFor(i) {
 function cdCaseHtml(it, idx) {
   const cov = esc(pic(it.pic));
   const playing = Player.S.track && Player.S.track.bvid === it.bvid;
-  return `<div class="cdcase${idx === App.cd.cur ? ' cur' : ''}${App.cd.openIdx === idx ? ' open' : ''}${playing ? ' playing' : ''}" data-action="cd-click" data-idx="${idx}" style="top:${cdTopFor(idx)}px">
+  return `<div class="cd3-case${idx === App.cd.cur ? ' cur' : ''}${App.cd.openIdx === idx ? ' open' : ''}${playing ? ' playing' : ''}" data-action="cd-click" data-idx="${idx}" style="top:${cdTopFor(idx)}px">
     <div class="cdside"></div>
-    <div class="cdtray"><div class="cddisc" style="background-image:url('${cov}')"></div></div>
+    <div class="cdtray"><div class="cd3-disc" style="background-image:url('${cov}')"></div></div>
     <div class="cdlid">
       <div class="cdfront"><img src="${cov}" alt="" draggable="false" loading="lazy" onerror="this.style.visibility='hidden'"><span class="cdno">${String(idx + 1).padStart(2, '0')}</span></div>
       <div class="cdback"><span>${esc(stripEm(it.title))}</span></div>
@@ -2041,6 +2141,257 @@ function stopRlStage() {
   App.cd.drag = false;
 }
 
+/* ---------- 交互 CD 盒（新） ---------- */
+function cd3Clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function cd3SetBg(cov) {
+  const wrap = document.getElementById('cd3-bg');
+  if (!wrap) return;
+  if (wrap._last === cov) return;
+  wrap._last = cov;
+  const layers = wrap.children;
+  const showB = wrap.dataset.show === 'b';
+  const cur = layers[showB ? 1 : 0], nxt = layers[showB ? 0 : 1];
+  if (!cur || !nxt) return;
+  if (!cov) { cur.style.opacity = 0; nxt.style.opacity = 0; return; }
+  nxt.style.backgroundImage = `url("${cov}")`;
+  nxt.style.opacity = 1;
+  cur.style.opacity = 0;
+  wrap.dataset.show = showB ? 'a' : 'b';
+}
+function cd3SyncPlaying() {
+  const st = App.cd3, pl = state.playlist;
+  if (!st || !pl || state.view.name !== 'pldetail' || !state.cdMode) return;
+  const it = pl.items[st.cur];
+  const playing = !!(it && Player.S.track && Player.S.track.bvid === it.bvid);
+  const caseEl = document.getElementById('cdcase');
+  if (caseEl) caseEl.classList.toggle('is-playing', playing);
+  $$('#cd3-shelf .cdshelf-item').forEach((el, i) => {
+    const x = pl.items[i];
+    el.classList.toggle('playing', !!(x && Player.S.track && Player.S.track.bvid === x.bvid));
+  });
+}
+function cd3Apply() {
+  const st = App.cd3, pl = state.playlist;
+  if (!st || !pl) return;
+  const items = pl.items;
+  const it = items[st.cur];
+  if (!it) return;
+  const cov = it.pic ? pic(it.pic) : '';
+  const front = document.getElementById('cdfront-img');
+  const discImg = document.getElementById('cddisc-img');
+  if (front) {
+    if (cov) { if (front.getAttribute('src') !== cov) front.src = cov; front.style.visibility = 'visible'; }
+    else { front.removeAttribute('src'); front.style.visibility = 'hidden'; }
+  }
+  if (discImg) {
+    if (cov) { if (discImg.getAttribute('src') !== cov) discImg.src = cov; discImg.style.visibility = 'visible'; }
+    else { discImg.removeAttribute('src'); discImg.style.visibility = 'hidden'; }
+  }
+  const no = String(st.cur + 1).padStart(2, '0');
+  const total = String(items.length).padStart(2, '0');
+  const title = stripEm(it.title);
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('cdfront-no', no);
+  set('cdfront-title', title);
+  set('cdspine-title', title);
+  set('cdin-title', title);
+  const list = document.getElementById('cdin-list');
+  if (list) list.innerHTML = items.slice(0, 8).map((x, i) => `<div><span>${i + 1}</span>${esc(stripEm(x.title))}</div>`).join('');
+  const backTitle = document.getElementById('cd3-back-title');
+  if (backTitle) backTitle.textContent = title;
+  const backImg = document.getElementById('cd3-back-img');
+  if (backImg) {
+    const bsrc = pic(it.pic) || '';
+    if (backImg.getAttribute('src') !== bsrc) backImg.src = bsrc;
+    backImg.style.visibility = bsrc ? 'visible' : 'hidden';
+  }
+  const disc = document.getElementById('cddisc');
+  if (disc) { disc.setAttribute('data-action', 'cd-play'); disc.setAttribute('data-idx', st.cur); }
+  const caseEl = document.getElementById('cdcase');
+  const roomEl = document.getElementById('cdroom');
+  if (roomEl) roomEl.classList.toggle('case-open', st.open);
+  if (caseEl) {
+    caseEl.classList.toggle('is-open', st.open);
+    caseEl.style.setProperty('--rx', st.rx + 'deg');
+    caseEl.style.setProperty('--ry', st.ry + 'deg');
+  }
+  const playing = !!(Player.S.track && Player.S.track.bvid === it.bvid);
+  const info = document.getElementById('cd3-info');
+  if (info) {
+    info.innerHTML = `<div class="cdinfo-no">NO.${no} / ${total} · MUSIC DATABASE</div>
+      <div class="cdinfo-title">${esc(title)}</div>
+      <div class="cdinfo-meta">${esc(it.up || '')} · ${fmt(it.duration)}${playing ? ' · <b>正在播放</b>' : ''}</div>
+      <div class="cdinfo-actions">
+        <button class="btn primary" data-action="cd-play" data-idx="${st.cur}">${ICON.play} 播放这首</button>
+        <button class="btn" data-action="cd3-toggle">${st.open ? '合上盒盖' : '打开盒盖'}</button>
+        <button class="btn ghost" data-action="cd3-flip">翻转</button>
+        <button class="btn ghost" data-action="cd3-reset">重置角度</button>
+      </div>
+      <div class="cdinfo-tip"><b>拖动</b> 360° 旋转盒子 · <b>点击盒盖</b> 打开 / 合上 · <b>点击碟片</b> 播放<br>底部 CD 架可以切换曲目</div>`;
+  }
+  const shelf = document.getElementById('cd3-shelf');
+  if (shelf) {
+    [...shelf.children].forEach((el, i) => {
+      el.classList.toggle('active', i === st.cur);
+      const x = items[i];
+      el.classList.toggle('playing', !!(x && Player.S.track && Player.S.track.bvid === x.bvid));
+    });
+  }
+  cd3SetBg(cov);
+}
+function cd3Select(idx) {
+  const pl = state.playlist, st = App.cd3;
+  if (!pl || !st) return;
+  idx = Math.max(0, Math.min(pl.items.length - 1, idx));
+  if (idx === st.cur) { cd3Toggle(); return; }
+  st.cur = idx;
+  st.open = false;
+  st.rx = -6;
+  st.ry = -16;
+  const caseEl = document.getElementById('cdcase');
+  if (caseEl) {
+    caseEl.classList.remove('is-swapping');
+    void caseEl.offsetWidth;
+    caseEl.classList.add('is-swapping');
+  }
+  cd3Apply();
+}
+function cd3Toggle() {
+  const st = App.cd3;
+  if (!st) return;
+  st.open = !st.open;
+  cd3Apply();
+}
+function cd3Reset() {
+  const st = App.cd3;
+  if (!st) return;
+  st.rx = -6; st.ry = -16;
+  const caseEl = document.getElementById('cdcase');
+  if (caseEl) {
+    caseEl.classList.remove('is-flipping');
+    caseEl.style.setProperty('--rx', st.rx + 'deg');
+    caseEl.style.setProperty('--ry', st.ry + 'deg');
+  }
+}
+function cd3Flip() {
+  const st = App.cd3;
+  if (!st) return;
+  const caseEl = document.getElementById('cdcase');
+  st.ry += 180;
+  if (caseEl) {
+    caseEl.classList.add('is-flipping');
+    caseEl.style.setProperty('--ry', st.ry + 'deg');
+    setTimeout(() => caseEl.classList.remove('is-flipping'), 850);
+  }
+}
+function setupCdShelf() {
+  const prev = App.cd3;
+  stopCdShelf();
+  const room = document.getElementById('cdroom');
+  const scene = document.getElementById('cdscene');
+  const caseEl = document.getElementById('cdcase');
+  const shelf = document.getElementById('cd3-shelf');
+  const pl = state.playlist;
+  if (!room || !scene || !caseEl || !shelf || !pl) return;
+  const same = !!(prev && prev.playlistId === pl.id);
+  let start = same ? Math.max(0, Math.min(pl.items.length - 1, prev.cur)) : 0;
+  if (!same && Player.S.track) {
+    const pi = pl.items.findIndex(it => it.bvid === Player.S.track.bvid);
+    if (pi >= 0) start = pi;
+  }
+  App.cd3 = {
+    playlistId: pl.id,
+    cur: start,
+    open: same ? prev.open : false,
+    rx: same ? prev.rx : -6,
+    ry: same ? prev.ry : -16,
+    drag: false, moved: false, sx: 0, sy: 0,
+    srx: same ? prev.rx : -6, sry: same ? prev.ry : -16
+  };
+  shelf.innerHTML = pl.items.map((it, i) => {
+    const playing = !!(Player.S.track && Player.S.track.bvid === it.bvid);
+    return `<div class="cdshelf-item${i === start ? ' active' : ''}${playing ? ' playing' : ''}" data-action="cd3-select" data-idx="${i}" title="${esc(stripEm(it.title))}">
+      <img src="${esc(pic(it.pic))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <span class="cdshelf-no">${String(i + 1).padStart(2, '0')}</span>
+    </div>`;
+  }).join('');
+  cd3Apply();
+
+  const st = App.cd3;
+  const onDown = e => {
+    if (e.button !== 0) return;
+    if (e.target.closest('[data-action]')) return;
+    st.drag = true; st.moved = false;
+    st.sx = e.clientX; st.sy = e.clientY;
+    st.srx = st.rx; st.sry = st.ry;
+    scene.classList.add('is-dragging');
+    if (scene.setPointerCapture) { try { scene.setPointerCapture(e.pointerId); } catch (err) {} }
+  };
+  const onMove = e => {
+    if (!st.drag) return;
+    const dx = e.clientX - st.sx, dy = e.clientY - st.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 5) st.moved = true;
+    if (!st.moved) return;
+    st.rx = cd3Clamp(st.srx - dy * 0.12, -24, 24);
+    st.ry = st.sry + dx * 0.28;
+    caseEl.style.setProperty('--rx', st.rx + 'deg');
+    caseEl.style.setProperty('--ry', st.ry + 'deg');
+    e.preventDefault();
+  };
+  const onUp = e => {
+    if (!st.drag) return;
+    st.drag = false;
+    scene.classList.remove('is-dragging');
+    if (e && scene.releasePointerCapture) { try { scene.releasePointerCapture(e.pointerId); } catch (err) {} }
+    if (!st.moved) cd3Toggle();
+    else setTimeout(() => { st.moved = false; }, 40);
+  };
+  const cancelDrag = () => {
+    st.drag = false; st.moved = false;
+    scene.classList.remove('is-dragging');
+  };
+  const onWheel = e => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      shelf.scrollLeft += e.deltaY;
+    }
+  };
+  const onKey = e => {
+    if (state.view.name !== 'pldetail' || !state.cdMode) return;
+    if (document.querySelector('.modal')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cd3Select(st.cur - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cd3Select(st.cur + 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); cd3Toggle(); }
+    else if (e.key === 'Escape' && st.open) { e.preventDefault(); st.open = false; cd3Apply(); }
+  };
+  scene.addEventListener('pointerdown', onDown);
+  scene.addEventListener('pointermove', onMove);
+  scene.addEventListener('pointerup', onUp);
+  scene.addEventListener('pointercancel', onUp);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+  window.addEventListener('blur', cancelDrag);
+  shelf.addEventListener('wheel', onWheel, { passive: false });
+  document.addEventListener('keydown', onKey);
+  App.cd3.handlers = { onDown, onMove, onUp, onWheel, onKey, cancelDrag, scene, shelf };
+}
+function stopCdShelf() {
+  const st = App.cd3;
+  if (st && st.handlers) {
+    const h = st.handlers;
+    h.scene.removeEventListener('pointerdown', h.onDown);
+    h.scene.removeEventListener('pointermove', h.onMove);
+    h.scene.removeEventListener('pointerup', h.onUp);
+    h.scene.removeEventListener('pointercancel', h.onUp);
+    window.removeEventListener('pointerup', h.onUp);
+    window.removeEventListener('pointercancel', h.onUp);
+    window.removeEventListener('blur', h.cancelDrag);
+    h.shelf.removeEventListener('wheel', h.onWheel);
+    document.removeEventListener('keydown', h.onKey);
+  }
+  App.cd3 = null;
+}
+
 /* ---- 正在播放 ---- */
 function viewNowplaying() {
   const S = Player.S;
@@ -2083,6 +2434,7 @@ function viewNowplaying() {
           <div class="mv-vignette"></div>
           <div class="mv-lumiere" id="mv-lumiere"></div>
           <div class="mv-folia-host" id="mv-folia-lumiere"></div>
+          <div class="mv-jizura-host" id="mv-jizura"></div>
           <div class="mv-grade" id="mv-grade"></div>
           <div class="mv-fx" id="mv-fx"></div>
           <div class="mv-top">
@@ -2128,6 +2480,28 @@ function viewNowplaying() {
                 <label><span>等待列亮度</span><input type="range" min="0.2" max="0.9" step="0.05" data-tune="vWait" value="${App.mv.tune.vWait}"><em data-val="vWait">${Number(App.mv.tune.vWait).toFixed(2)}</em></label>
                 <label><span>每列字数</span><input type="range" min="3" max="10" step="1" data-tune="vCols" value="${App.mv.tune.vCols}"><em data-val="vCols">${App.mv.tune.vCols}</em></label>
                 <label><span>列距</span><input type="range" min="10" max="60" step="2" data-tune="vGap" value="${App.mv.tune.vGap}"><em data-val="vGap">${App.mv.tune.vGap}</em></label>
+              </div>
+              <div class="mv-tune-group" data-tune-group="jizura">
+                <div class="mv-tune-hint">JIZURA 会为每首歌生成一套文字 PV；换一版会重新抽风格、配色和构图。</div>
+                <div class="jz-presets" data-jz-presets></div>
+                <label><span>风格</span><select data-jz="style"><option value="">自动</option></select></label>
+                <label><span>情绪</span><select data-jz="mood"><option value="">自动</option></select></label>
+                <label><span>密度</span><input type="range" min="0" max="1" step="0.05" data-jz-fx="density"><em data-jz-val="density"></em></label>
+                <label><span>故障</span><input type="range" min="0" max="1" step="0.05" data-jz-fx="glitch"><em data-jz-val="glitch"></em></label>
+                <label><span>装饰</span><input type="range" min="0" max="1" step="0.05" data-jz-fx="decor"><em data-jz-val="decor"></em></label>
+                <div class="mv-tune-btns">
+                  <button class="btn" data-action="jizura-roll">换一版</button>
+                  <button class="btn" data-action="jizura-prev">上一版</button>
+                  <button class="btn" data-action="jizura-next">下一版</button>
+                  <button class="btn" data-action="jizura-lock">锁定</button>
+                  <button class="btn" data-action="jizura-fav">收藏</button>
+                </div>
+                <label class="mv-tune-check"><input type="checkbox" data-jz-opt="title">标题卡</label>
+                <label class="mv-tune-check"><input type="checkbox" data-jz-opt="overlay">纯歌词</label>
+                <label class="mv-tune-check"><input type="checkbox" data-jz-opt="fusion">封面融合</label>
+                <label class="mv-tune-check"><input type="checkbox" data-jz-opt="theme">跟随主题色</label>
+                <div class="mv-tune-hint" data-jz-status></div>
+                <div class="mv-tune-favs" data-jz-favs></div>
               </div>
             </div>
           </div>
@@ -2223,7 +2597,7 @@ function viewNowplaying() {
           <button class="btn roam-only" data-action="roam-dislike">👎 不喜欢</button>
           <button class="btn" id="ver-btn" data-action="versions-open">${ICON.music} 版本宇宙<em class="ver-n"></em></button>
           <button class="btn" data-action="fx-open">🎛 音效</button>
-            <button class="btn" data-action="room-open">👥 一起听</button>
+            <button class="btn" data-action="room-open">👥 一起看</button>
           <button class="btn ${DM.on ? '' : 'ghost'}" data-action="dm-toggle">${ICON.comment} 弹幕${DM.on ? '开' : '关'}</button>
           <button class="btn" data-action="npq-tab" data-tab="reply">${ICON.comment} 评论</button>
           <button class="btn" data-action="add-current">${ICON.plus} 加入歌单</button>
@@ -3658,6 +4032,97 @@ function prefetchNextLyrics() {
     }).catch(() => {});
   }, 1500);
 }
+/* 单首预取：封面 + 歌词；媒体由 Player.prefetchNext 负责下一首 */
+function prefetchOne(it, delay = 0) {
+  if (!it || (!it.bvid && !it.nid)) return;
+  App._prefetchSeen = App._prefetchSeen || new Set();
+  const key = it.nid ? ('n' + it.nid) : (it.bvid + '|' + (it.cid || ''));
+  if (App._prefetchSeen.has(key)) return;
+  App._prefetchSeen.add(key);
+  if (App._prefetchSeen.size > 30) App._prefetchSeen.delete(App._prefetchSeen.values().next().value);
+  try {
+    const im = new Image();
+    im.decoding = 'async';
+    im.src = pic(it.pic);
+  } catch (e) {}
+  setTimeout(() => {
+    Api.get('lyrics', {
+      bvid: it.bvid || '', cid: it.cid || '', nid: it.nid || '',
+      title: it.title || it.name || '', artist: it.up || it.artist || '',
+      duration: it.duration || 0
+    }).catch(() => {});
+  }, delay);
+}
+/* 队列预取：后 3 首 */
+function prefetchQueueTracks(n = 3) {
+  const q = Player.S.queue || [];
+  const start = (Player.S.index || 0) + 1;
+  for (let i = start; i < Math.min(q.length, start + n); i++) prefetchOne(q[i], 400 + (i - start) * 500);
+}
+function colorsFromPalette(p) {
+  if (!p || !p.accent) return null;
+  return { accent: rgbHex(p.accent), ghostA: rgbHex(p.light || p.accent), ghostB: rgbHex(p.accent) };
+}
+/* 预取下一首歌词并提前构建 JIZURA plan；与正式加载使用同一套偏移规则，尽量命中缓存。 */
+function prefetchedLyricLines(t, d) {
+  if (!d || !Array.isArray(d.lines)) return [];
+  const key = t.nid ? ('n' + t.nid) : (t.bvid + '|' + (t.cid || ''));
+  const serverOff = Number(d.offsetMs) || 0;
+  let localRaw = null;
+  try { localRaw = localStorage.getItem('bp.lyricOffset.' + key); } catch (e) {}
+  const hasLocal = localRaw !== null;
+  const useOff = hasLocal ? (Number(localRaw) || 0) : serverOff;
+  const rawLines = serverOff ? shiftLyricLinesRaw(d.lines, -serverOff / 1000) : d.lines;
+  const localLineOffsets = loadLineOffsets(key);
+  let lineTomb = false;
+  try { lineTomb = localStorage.getItem('bp.lyricLineOffsetsCleared.' + key) === '1'; } catch (e) {}
+  const lineOffsets = (Object.keys(localLineOffsets).length || lineTomb)
+    ? localLineOffsets
+    : Object.assign({}, d.lineOffsets || {});
+  return applyLineOffsets(useOff ? shiftLyricLinesRaw(rawLines, useOff / 1000) : rawLines, lineOffsets);
+}
+function prebuildNextJizura() {
+  if (!App.mv.on || App.mv.style !== 'jizura' || !window.JizuraBridge) return;
+  const q = Player.S.queue || [];
+  const next = q[Player.S.index + 1];
+  if (!next || (!next.bvid && !next.nid) || !(next.duration > 0)) return;
+  const key = next.nid ? ('n' + next.nid) : (next.bvid + '|' + (next.cid || ''));
+  if (App._jzPrebuildKey === key) return;
+  App._jzPrebuildKey = key;
+  clearTimeout(App._jzPrebuildTimer);
+  App._jzPrebuildTimer = setTimeout(async () => {
+    if (!App.mv.on || App.mv.style !== 'jizura' || !window.JizuraBridge) return;
+    if (Player.S.queue[Player.S.index + 1] !== next) return;
+    try {
+      if (next.bvid && !next.cid) {
+        try { await Player.ensureCid(next); } catch (e) {}
+      }
+      const d = await Api.get('lyrics', {
+        bvid: next.bvid || '', cid: next.cid || '', nid: next.nid || '',
+        title: next.title || next.name || '', artist: next.up || next.artist || '',
+        duration: next.duration || 0
+      });
+      const lines = prefetchedLyricLines(next, d);
+      if (!lines.length) { App._jzPrebuildKey = ''; return; }
+      let colors = null;
+      if (next.pic && window.LyricMV && LyricMV.getPaletteFor) {
+        try { colors = colorsFromPalette(await LyricMV.getPaletteFor(pic(next.pic))); } catch (e) {}
+      }
+      const bk = next.bvid && next.cid ? (next.bvid + '|' + next.cid) : '';
+      const bi = bk && App.mv.bpmCache.get(bk);
+      const ok = JizuraBridge.prebuild(next, lines, {
+        duration: next.duration || 0,
+        colors,
+        bpm: bi && bi.bpm,
+        phase: bi && bi.phase,
+        beats: bi && bi.beats
+      });
+      if (!ok) App._jzPrebuildKey = '';
+    } catch (e) {
+      App._jzPrebuildKey = '';
+    }
+  }, 2200);
+}
 async function loadLyricsIfNeeded(force) {
   const t = Player.S.track;
   if (!t) return;
@@ -3791,6 +4256,8 @@ async function loadLyricsIfNeeded(force) {
     };
     state.lyrics.baseLines = rawLines;
     prefetchNextLyrics();
+    prefetchQueueTracks(3);
+    setTimeout(prebuildNextJizura, 800);
     if (hasLocal && localOff !== serverOff) {
       saveLyricOffset(d.key || key, useOff);
     }
@@ -4080,6 +4547,7 @@ function updateBar(S) {
   const playBtn = $('#pb-play');
   playBtn.innerHTML = S.playing ? ICON.pause : ICON.play;
   playBtn.classList.toggle('loading', !!S.loading);
+  if (App.cd3 && state.view.name === 'pldetail' && state.cdMode) cd3SyncPlaying();
   const dur = isFinite(el.duration) && el.duration > 0 ? el.duration : (S.track.duration || 0);
   const cur = el.currentTime || (el.src ? 0 : (S.resumeAt || 0)); // 恢复的会话还没加载媒体，显示上次进度
   if (!App._scrubbing) {
@@ -4948,6 +5416,10 @@ function bindEvents() {
         if (state.cdMode !== m) { state.cdMode = m; render(); }
         break;
       }
+      case 'cd3-select': cd3Select(+t.dataset.idx); break;
+      case 'cd3-toggle': cd3Toggle(); break;
+      case 'cd3-reset': cd3Reset(); break;
+      case 'cd3-flip': cd3Flip(); break;
       case 'cd-click': {
         if (App.cd.dragMoved) break; // 拖动结束后的click不算点击
         const idx = +t.dataset.idx;
@@ -5148,6 +5620,14 @@ function bindEvents() {
       case 'mv-lowpower': setLowPower(!App.mv.lowPower); break;
       case 'mv-section': setSectionSwitch(!App.mv.sectionSwitch); break;
       case 'mv-style-open': toggleMVStylePanel(); break;
+      case 'jizura-preset': if (window.JizuraBridge) JizuraBridge.setPreset(t.dataset.preset); break;
+      case 'jizura-roll': if (window.JizuraBridge && !JizuraBridge.reroll()) toast('已锁定当前版本', ''); break;
+      case 'jizura-prev': if (window.JizuraBridge) JizuraBridge.prev(); break;
+      case 'jizura-next': if (window.JizuraBridge) JizuraBridge.next(); break;
+      case 'jizura-lock': if (window.JizuraBridge) JizuraBridge.toggleLock(); break;
+      case 'jizura-fav': if (window.JizuraBridge) JizuraBridge.toggleFavorite(); break;
+      case 'jizura-fav-use': if (window.JizuraBridge) JizuraBridge.applyFavorite(t.dataset.seed); break;
+      case 'jizura-fav-del': if (window.JizuraBridge) JizuraBridge.removeFavorite(t.dataset.seed); break;
       case 'mv-style-close': { const p = document.getElementById('mv-style-panel'); if (p && !p.classList.contains('hidden')) p.classList.add('hidden'); break; }
       case 'mv-video': toggleMVVideo(); break;
       case 'mv-mood': toggleMVMood(); break;
@@ -6915,6 +7395,112 @@ function chromaFromBuffer(ab) {
   }
   return { frames: feats, hopSec: hop / sr, rms, onset };
 }
+/* 调性分析：Krumhansl-Schmuckler 大/小调模板与全曲平均色度相关性 */
+function estimateKeyFromChroma(ch) {
+  const frames = ch && ch.frames;
+  if (!frames || frames.length < 8) return null;
+  const prof = new Float32Array(12);
+  let wsum = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (!f) continue;
+    const w = 1 + Math.min(3, (ch.rms && ch.rms[i] || 0) * 12);
+    for (let k = 0; k < 12; k++) prof[k] += f[k] * w;
+    wsum += w;
+  }
+  if (!wsum) return null;
+  for (let k = 0; k < 12; k++) prof[k] /= wsum;
+  const major = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const minor = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const notes = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const corr = (profile, tonic) => {
+    let ma = 0, mb = 0;
+    for (let k = 0; k < 12; k++) { ma += prof[(tonic + k) % 12]; mb += profile[k]; }
+    ma /= 12; mb /= 12;
+    let num = 0, da = 0, db = 0;
+    for (let k = 0; k < 12; k++) {
+      const a = prof[(tonic + k) % 12] - ma, b = profile[k] - mb;
+      num += a * b; da += a * a; db += b * b;
+    }
+    return num / Math.sqrt(da * db || 1);
+  };
+  let best = { corr: -2, tonic: 0, mode: 'major' };
+  for (let tonic = 0; tonic < 12; tonic++) {
+    const cm = corr(major, tonic), cn = corr(minor, tonic);
+    if (cm > best.corr) best = { corr: cm, tonic, mode: 'major' };
+    if (cn > best.corr) best = { corr: cn, tonic, mode: 'minor' };
+  }
+  return {
+    tonic: best.tonic, mode: best.mode,
+    name: notes[best.tonic] + ' ' + best.mode,
+    label: notes[best.tonic] + (best.mode === 'major' ? ' 大调' : ' 小调'),
+    confidence: +best.corr.toFixed(2)
+  };
+}
+
+/* 全局最优追拍：在 onset 峰值候选上做 Viterbi，转移项约束局部周期连续性 */
+function viterbiBeats(onset, vals, hop, phase, tempoSegs, globalBpm) {
+  const n = onset.length;
+  if (n < 8 || !(globalBpm > 0)) return [];
+  const end = n * hop;
+  let maxV = 0;
+  for (let i = 0; i < n; i++) if (vals[i] > maxV) maxV = vals[i];
+  if (!(maxV > 0)) return [];
+  // 每帧都作为候选（弱拍/静音帧分数为 0），保证路径能跨过安静段；Viterbi 会挑强拍。
+  const cand = [];
+  for (let i = 0; i < n; i++) cand.push({ t: i * hop, s: Math.max(0, vals[i] / maxV - 0.06) });
+  if (cand.length < 6) return [];
+  const periodAt = t => {
+    if (!tempoSegs || !tempoSegs.length) return 60 / globalBpm;
+    let lo = 0, hi = tempoSegs.length - 1, idx = 0;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (tempoSegs[m].t <= t) { idx = m; lo = m + 1; } else hi = m - 1;
+    }
+    return 60 / (tempoSegs[idx].bpm || globalBpm);
+  };
+  const P = cand.length;
+  const dp = new Float32Array(P); dp.fill(-Infinity);
+  const prev = new Int32Array(P); prev.fill(-1);
+  const p0 = 60 / globalBpm, phaseSec = phase * hop;
+  for (let a = 0; a < P; a++) {
+    const t = cand[a].t;
+    const exp = phaseSec + Math.round((t - phaseSec) / p0) * p0;
+    const d = (t - exp) / p0;
+    dp[a] = cand[a].s * 2 - 0.8 * d * d - 2.0 * Math.max(0, t - 2 * p0) / p0;
+  }
+  for (let b = 1; b < P; b++) {
+    const tb = cand[b].t, pb = periodAt(tb);
+    const maxGap = Math.max(pb * 1.9, p0 * 1.9);
+    for (let a = b - 1; a >= 0; a--) {
+      const ta = cand[a].t, gap = tb - ta;
+      if (gap <= 0) continue;
+      if (gap > maxGap) break;
+      if (!Number.isFinite(dp[a])) continue;
+      const pa = periodAt(ta);
+      if (gap < pa * 0.55) continue;
+      const dev = Math.log(gap / pa);
+      const sc = dp[a] + 0.1 - 4.0 * dev * dev + cand[b].s * 1.6;
+      if (sc > dp[b]) { dp[b] = sc; prev[b] = a; }
+    }
+  }
+  let best = -1, bestScore = -Infinity;
+  for (let i = 0; i < P; i++) {
+    if (!Number.isFinite(dp[i])) continue;
+    const d = (end - cand[i].t) / periodAt(cand[i].t);
+    const sc = dp[i] - 0.6 * d * d;
+    if (sc > bestScore) { bestScore = sc; best = i; }
+  }
+  if (best < 0) return [];
+  const out = [];
+  for (let i = best; i >= 0; i = prev[i]) {
+    out.push(+cand[i].t.toFixed(3));
+    if (prev[i] < 0) break;
+  }
+  out.reverse();
+  return out.length >= 4 ? out : [];
+}
+
 /* 从谱通量包络估计 BPM + 节拍相位：给歌词词头做“软对齐”，不改变行时间轴 */
 function detectBpm(ch) {
   const onset = ch && ch.onset;
@@ -6970,7 +7556,82 @@ function detectBpm(ch) {
     const sc = cnt ? sum / cnt : 0;
     if (sc > bestPhase) { bestPhase = sc; phase = ph; }
   }
-  return { bpm: bpm, beat: 60 / bpm, phase: phase * hop, confidence: +confidence.toFixed(2) };
+  // 分段 BPM：8 秒窗口 / 4 秒步进估计局部速度，再用局部周期连续追拍。
+  // 只把结果体现在 beats 数组里，planner 的 snap / 切镜会自然跟着变速走。
+  const segWin = Math.max(24, Math.round(8 / hop));
+  const segHop = Math.max(12, Math.round(4 / hop));
+  const rawSegs = [];
+  for (let a = 0; a < n; a += segHop) {
+    const b = Math.min(n, a + segWin);
+    if (b - a < 24) break;
+    let localMean = 0;
+    for (let i = a; i < b; i++) localMean += vals[i];
+    localMean /= (b - a);
+    if (localMean < mean * 0.2) {
+      rawSegs.push({ t: a * hop, bpm: bpm });
+      if (b >= n) break;
+      continue;
+    }
+    let lb = { bpm: bpm, score: -Infinity };
+    let baseScore = -Infinity;
+    for (let cand = 60; cand <= 190; cand += 0.5) {
+      const p = 60 / cand / hop;
+      if (p < 1.5 || p > (b - a) - 2) continue;
+      let sc = 0;
+      for (let k = 1; k <= 3; k++) {
+        const lag = p * k;
+        if (lag >= (b - a) - 2) break;
+        let sum = 0, cnt = 0;
+        for (let i = a; i < b - 2; i += 2) {
+          const j = i + lag;
+          const j0 = Math.floor(j), f = j - j0;
+          if (j0 + 1 >= b) break;
+          sum += vals[i] * (vals[j0] * (1 - f) + vals[j0 + 1] * f);
+          cnt++;
+        }
+        if (cnt) sc += (sum / cnt) * (k === 1 ? 1 : 0.45 / k);
+      }
+      const prior = Math.exp(-0.5 * Math.pow(Math.log2(cand / bpm) / 0.28, 2));
+      const score = sc * (0.55 + 0.45 * prior);
+      if (score > lb.score) lb = { bpm: cand, score };
+      if (Math.abs(cand - bpm) < 0.26 && score > baseScore) baseScore = score;
+    }
+    // 局部只比全局好一点时不换速度，避免把噪声当成分段变速。
+    if (lb.bpm !== bpm && (!Number.isFinite(baseScore) || lb.score < baseScore * 1.08)) lb.bpm = bpm;
+    rawSegs.push({ t: a * hop, bpm: lb.bpm });
+    if (b >= n) break;
+  }
+  // 3 点中值平滑，避免单个窗口误判导致节拍突然翻倍/减半。
+  const tempoSegs = rawSegs.map((s, i) => {
+    const arr = rawSegs.slice(Math.max(0, i - 1), Math.min(rawSegs.length, i + 2))
+      .map(x => x.bpm).sort((x, y) => x - y);
+    return { t: s.t, bpm: Math.max(60, Math.min(190, arr[Math.floor(arr.length / 2)])) };
+  });
+  let beats = [];
+  if (tempoSegs.length >= 3) beats = viterbiBeats(onset, vals, hop, phase, tempoSegs, bpm);
+  // 分段不足时回退到原来的全局网格。
+  if (!beats.length) {
+    for (let k = 0; ; k++) {
+      const target = phase + k * period;
+      if (target >= n - 1) break;
+      const lo = Math.max(0, Math.floor(target - period * 0.16));
+      const hi = Math.min(n - 1, Math.ceil(target + period * 0.16));
+      let bi = lo, bv = onset[lo] || 0;
+      for (let i = lo + 1; i <= hi; i++) { const v = onset[i] || 0; if (v > bv) { bv = v; bi = i; } }
+      beats.push(+(bi * hop).toFixed(3));
+    }
+  }
+  const segBpms = tempoSegs.map(s => s.bpm);
+  const keyInfo = estimateKeyFromChroma(ch);
+  return {
+    bpm: bpm, beat: 60 / bpm, phase: phase * hop,
+    confidence: +confidence.toFixed(2), beats,
+    segments: tempoSegs.map(s => ({ t: +s.t.toFixed(2), bpm: +s.bpm.toFixed(1) })),
+    bpmMin: segBpms.length ? +Math.min.apply(null, segBpms).toFixed(1) : bpm,
+    bpmMax: segBpms.length ? +Math.max.apply(null, segBpms).toFixed(1) : bpm,
+    keyInfo: keyInfo, keyName: keyInfo && keyInfo.name, keyLabel: keyInfo && keyInfo.label,
+    keyConfidence: keyInfo && keyInfo.confidence
+  };
 }
 
 async function chromaOf(item) {
@@ -7702,6 +8363,16 @@ async function init() {
     el.innerHTML = ICON[el.dataset.icon] + '<span>' + (navLabels[el.dataset.view] || '') + '</span>';
   });
   bindEvents();
+  document.addEventListener('mouseover', (e) => {
+    const row = e.target && e.target.closest ? e.target.closest('.card,.prow,.qrow') : null;
+    if (!row) return;
+    const now = Date.now();
+    if (now - (App._hoverPrefetchAt || 0) < 200) return;
+    App._hoverPrefetchAt = now;
+    const idx = +row.dataset.idx;
+    const it = row.classList.contains('qrow') ? (Player.S.queue || [])[idx] : (state.currentItems || [])[idx];
+    if (it) prefetchOne(it, 0);
+  });
   document.body.classList.toggle('mv-low-power', !!App.mv.lowPower);
   if (window.LyricMV && LyricMV.setLowPower) LyricMV.setLowPower(App.mv.lowPower);
   window.addEventListener('bp-low-fps', () => {
@@ -7715,6 +8386,7 @@ async function init() {
     if (App.mv.lastChorus === on) return;
     App.mv.lastChorus = on;
     if (window.FoliaBridge && FoliaBridge.setPvFx) FoliaBridge.setPvFx(on);
+    if (window.JizuraBridge && JizuraBridge.setChorus) JizuraBridge.setChorus(on);
     if (App.mv.director && App.mv.sectionSwitch) {
       if (on) crossfadeTo(App.mv.directorChorus);
       else if (App.mv.directorBase) crossfadeTo(App.mv.directorBase);
@@ -7730,7 +8402,32 @@ async function init() {
     try { toast('这个样式内容为空，已切回流光', ''); } catch (err) {}
     setMVStyle('flow');
   });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t || !t.matches) return;
+    if (t.matches('[data-jz]')) {
+      const k = t.dataset.jz;
+      if (!window.JizuraBridge) return;
+      if (k === 'preset') JizuraBridge.setPreset(t.value);
+      else if (k === 'style') JizuraBridge.setStyleKey(t.value);
+      else if (k === 'mood') JizuraBridge.setMood(t.value);
+    } else if (t.matches('[data-jz-fx]')) {
+      if (window.JizuraBridge) JizuraBridge.setFx(t.dataset.jzFx, t.value);
+    } else if (t.matches('[data-jz-opt]')) {
+      if (!window.JizuraBridge) return;
+      if (t.dataset.jzOpt === 'title') JizuraBridge.setTitleCard(t.checked);
+      else if (t.dataset.jzOpt === 'overlay') JizuraBridge.setOverlay(t.checked);
+      else if (t.dataset.jzOpt === 'fusion') JizuraBridge.setFusion(t.checked);
+      else if (t.dataset.jzOpt === 'theme') JizuraBridge.setThemeColors(t.checked);
+    }
+  });
   document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches('[data-jz-fx]')) {
+      const em = document.querySelector('[data-jz-val="' + t.dataset.jzFx + '"]');
+      if (em) em.textContent = Number(t.value).toFixed(2);
+      return;
+    }
     const inp = e.target && e.target.closest ? e.target.closest('[data-tune]') : null;
     if (!inp) return;
     const k = inp.dataset.tune;
@@ -7775,6 +8472,42 @@ async function init() {
       onFailure: (style, err) => {
         if (App.mv.style !== style) return;
         try { toast(err ? '这个样式运行出错，已切回流光' : '这个样式加载失败，已切回流光', ''); } catch (e) {}
+        setMVStyle('flow');
+      }
+    });
+  }
+  if (window.JizuraBridge) {
+    JizuraBridge.configure({
+      getStyle: () => App.mv.style,
+      isMVOn: () => !!(App.mv.on && state.view.name === 'nowplaying' && Player.S.track && Player.S.mode !== 'video'),
+      getTrack: () => Player.S.track,
+      getLines: () => (state.lyrics && state.lyrics.lines) || [],
+      getLyricKey: () => {
+        const L = state.lyrics;
+        return L ? [L.source, L.quality, L.offsetMs, L.lines && L.lines.length, JSON.stringify(L.lineOffsets || {})].join('|') : '';
+      },
+      getTime: () => { try { return Player.activeEl().currentTime || 0; } catch (e) { return 0; } },
+      getDuration: () => { try { return Player.activeEl().duration || 0; } catch (e) { return 0; } },
+      getBpm: () => (App.mv.bpmInfo && App.mv.bpmInfo.bpm) || 0,
+      getBpmPhase: () => (App.mv.bpmInfo && App.mv.bpmInfo.phase) || 0,
+      getBeats: () => (App.mv.bpmInfo && Array.isArray(App.mv.bpmInfo.beats) ? App.mv.bpmInfo.beats : null),
+      getBpmSegments: () => (App.mv.bpmInfo && Array.isArray(App.mv.bpmInfo.segments) ? App.mv.bpmInfo.segments : null),
+      getKey: () => (App.mv.bpmInfo && App.mv.bpmInfo.keyInfo) || null,
+      getColors: () => {
+        try {
+          const p = window.LyricMV && LyricMV.getPalette && LyricMV.getPalette();
+          if (p && p.accent) return { accent: rgbHex(p.accent), ghostA: rgbHex(p.light || p.accent), ghostB: rgbHex(p.accent) };
+        } catch (e) {}
+        const th = App.mv.aiTheme && App.mv.aiTheme.theme;
+        const c = th && (th.dark || th.light);
+        return c ? { accent: c.accentColor || c.primaryColor, ghostA: c.secondaryColor || c.primaryColor, ghostB: c.primaryColor || c.accentColor } : null;
+      },
+      getLowPower: () => !!App.mv.lowPower,
+      getHost: () => document.getElementById('mv-jizura'),
+      onUpdate: (s) => { try { if (App.mv.style === 'jizura') syncJizuraTune(s); } catch (e) {} },
+      onFailure: (style, err) => {
+        if (App.mv.style !== style) return;
+        try { toast(err ? 'JIZURA 运行出错，已切回流光' : 'JIZURA 加载失败，已切回流光', ''); } catch (e) {}
         setMVStyle('flow');
       }
     });

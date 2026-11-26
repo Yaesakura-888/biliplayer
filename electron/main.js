@@ -10,8 +10,24 @@ if (!process.env.BP_ALLOW_MULTI && !app.requestSingleInstanceLock()) {
 
 let win = null;
 let serverPort = 0;
+let pendingInvite = null;
 let neLoginWin = null;
 const widgetWins = new Map(); // 桌面组件窗口（widget / desk-lyrics）
+
+function inviteFromArgv(argv) {
+  for (const a of argv || []) {
+    const s = String(a || '');
+    if (s.startsWith('biliplayer://')) return s;
+  }
+  return null;
+}
+function deliverInvite(url) {
+  if (!url) return;
+  pendingInvite = url;
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.send('room-invite', url); pendingInvite = null; } catch (e) {}
+  }
+}
 
 function createWindow(port) {
   serverPort = port;
@@ -34,6 +50,7 @@ function createWindow(port) {
   });
   Menu.setApplicationMenu(null);
   win.loadURL('http://127.0.0.1:' + port);
+  win.webContents.on('did-finish-load', () => { if (pendingInvite) deliverInvite(pendingInvite); });
   win.once('ready-to-show', () => win.show());
   // “在B站打开”等外链交给系统默认浏览器
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -153,11 +170,17 @@ ipcMain.handle('open-ne-web-login', () => {
   return true;
 });
 
-app.on('second-instance', () => {
+app.on('second-instance', (event, argv) => {
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
   }
+  const inv = inviteFromArgv(argv);
+  if (inv) deliverInvite(inv);
+});
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  deliverInvite(url);
 });
 
 /* 一次性迁移旧便携数据（exe旁data\）到 %APPDATA%\BiliPlayer：只补缺，不覆盖 */
@@ -185,6 +208,15 @@ function migratePortableData(oldDir, newDir) {
 }
 
 app.whenReady().then(() => {
+  try {
+    if (process.defaultApp) {
+      if (process.argv.length >= 2) app.setAsDefaultProtocolClient('biliplayer', process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient('biliplayer');
+    }
+  } catch (e) {}
+  const initialInvite = inviteFromArgv(process.argv);
+  if (initialInvite) pendingInvite = initialInvite;
   // 数据（登录凭证/歌单）固定存 %APPDATA%\BiliPlayer —— 与程序目录彻底分离，
   // 重新打包、删除、更新 dist 都不会动到用户数据
   const dataDir = process.env.BP_DATA_DIR || path.join(app.getPath('appData'), 'BiliPlayer');

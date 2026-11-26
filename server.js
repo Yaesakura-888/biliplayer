@@ -595,6 +595,7 @@ function startServer(onReady) {
     }
   });
   server.on('close', () => { cloudflared.stop(); roomServer.stop(); });
+  if (roomServer && typeof roomServer.setApiRange === 'function') roomServer.setApiRange(PORT_FROM, PORT_FROM + 20);
   server.listen(port, HOST, () => {
     if (!process.versions.electron) {
       console.log('========================================');
