@@ -8,7 +8,8 @@ const { packager } = require('@electron/packager');
 const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
 const excluded = [
-  'dist', 'data', 'backup', '.zcode', 'scripts', 'tmp', '.ref', 'bin', 'tmp-npm'
+  'dist', 'data', 'backup', '.zcode', '.git', 'scripts', 'tmp', '.ref', 'bin', 'tmp-npm',
+  'design', 'patches', 'PROJECT_NOTES.md', 'docs'
 ];
 const excludedModules = ['electron', 'electron-packager', 'electron-winstaller', '.bin'];
 
@@ -48,7 +49,8 @@ packager({
       const p = rel.slice('node_modules/'.length);
       if (excludedModules.some(d => p === d || p.startsWith(d + '/'))) return true;
     }
-    return /^(server|dev-server|electron-dev)\.log$/.test(rel) || rel.startsWith('_dist_');
+    if (/\.log$/i.test(rel)) return true;
+    return rel.startsWith('_dist_');
   }
 }).then(paths => {
   console.log('Wrote new app to:', paths[0]);

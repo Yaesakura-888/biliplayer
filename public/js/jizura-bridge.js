@@ -67,11 +67,18 @@
   let lastH = 0;
   let lastError = null;
   let lastBuildMs = 0;
+  let lastRenderMs = 0, renderTotal = 0, renderCount = 0, avgRenderMs = 0;
   let fontBound = false;
   let chorus = false;
   let draws = 0, builds = 0, lastReason = '';
   let prebuilt = null;
   let prebuildTries = 0, prebuildError = '', prebuildStage = '', prebuiltHits = 0, prebuiltUsedTrack = '';
+  let emptyEl = null;
+  let loading = false;
+  let perfLevel = 0, perfAt = 0, perfFrames = 0, perfLow = 0, perfHigh = 0, fps = 0, lastRafAt = 0, perfWarmUntil = 0;
+  let nextFrameAt = 0;
+  let lastBuildCheck = 0;
+  const TARGET_FRAME_MS = 1000 / 60;
   const planCache = new Map();
   const st = {
     preset: read('bp.jizuraPreset', 'auto'),
@@ -276,11 +283,28 @@
       canvasB.className = 'jizura-canvas jizura-b';
       hEl.appendChild(canvasB);
       ctxB = canvasB.getContext('2d');
+      emptyEl = null;
+    }
+    if (!emptyEl || !emptyEl.isConnected) {
+      emptyEl = document.createElement('div');
+      emptyEl.className = 'jizura-empty';
+      hEl.appendChild(emptyEl);
     }
     hEl.classList.toggle('jizura-overlay', st.overlay);
     hEl.classList.toggle('jizura-fusion', st.fusion);
     hEl.classList.toggle('jizura-chorus', !!(chorus && chorusPlan));
+    hEl.classList.toggle('jizura-perf', perfLevel > 0);
     return !!ctx && !!ctxB;
+  }
+  function syncLyricHint(lines, busy) {
+    if (!emptyEl || !emptyEl.isConnected) return;
+    const instrumental = !!(cfg && cfg.getInstrumental && cfg.getInstrumental());
+    const empty = !busy && !loading && (instrumental || !Array.isArray(lines) || !lines.length);
+    const on = empty ? '1' : '0';
+    if (emptyEl.dataset.on === on) return;
+    emptyEl.dataset.on = on;
+    emptyEl.textContent = empty ? '暂无歌词 · 纯音乐' : '';
+    emptyEl.classList.toggle('show', empty);
   }
   function currentPreset() { return PRESETS.find(p => p.id === st.preset) || PRESETS[0]; }
   function setBackdrop(it) {
@@ -289,13 +313,13 @@
     const cov = it && it.pic ? String(it.pic) : '';
     // 纯歌词模式不再铺封面，让画布真正透出底层 MV 背景；封面融合才保留封面。
     const showCover = !!cov && (!st.overlay || st.fusion);
-    if (showCover) {
-      h.style.backgroundImage = 'url("' + cov.replace(/"/g, '%22') + '")';
-      h.classList.add('has-cover');
-    } else {
-      h.style.backgroundImage = '';
-      h.classList.remove('has-cover');
+    const url = showCover ? cov : '';
+    // 每帧重写 backgroundImage 会触发整块 host 重绘，缓存 URL 后只在实际变化时更新。
+    if ((h.dataset.coverUrl || '') !== url) {
+      h.dataset.coverUrl = url;
+      h.style.backgroundImage = url ? 'url("' + url.replace(/"/g, '%22') + '")' : '';
     }
+    h.classList.toggle('has-cover', !!url);
   }
   function seedFor(it) {
     const k = keyOf(it);
@@ -355,9 +379,11 @@
       favorite: !!(it && st.favorites.some(f => f.key === key && f.seed === seed)),
       favoritesForTrack: it ? st.favorites.filter(f => f.key === key).slice(0, 8) : [],
       historyIndex: st.historyIndex, historyLength: st.history.length,
-      hasPlan: !!plan, hasChorusPlan: !!chorusPlan, themeColors: st.themeColors, fusion: st.fusion, lastBuildMs, options: options(),
+      hasPlan: !!plan, hasChorusPlan: !!chorusPlan, themeColors: st.themeColors, fusion: st.fusion, lastBuildMs,
+      lastRenderMs: Math.round(lastRenderMs * 10) / 10, avgRenderMs: Math.round(avgRenderMs * 10) / 10, options: options(),
       bpm, tempoSegments: tempoBpms.length, bpmMin: tempoBpms.length ? Math.round(Math.min.apply(null, tempoBpms)) : bpm,
       bpmMax: tempoBpms.length ? Math.round(Math.max.apply(null, tempoBpms)) : bpm,
+      fps, perfLevel,
       keyName: keyInfo && keyInfo.name || '', keyLabel: keyInfo && keyInfo.label || '',
       keyConfidence: keyInfo && Number(keyInfo.confidence) || 0,
       prebuilt: !!prebuilt, prebuildTries, prebuildError, prebuildStage, prebuiltHits,
@@ -377,6 +403,7 @@
     stop();
   }
   function setLoading(on, text) {
+    loading = !!on;
     const h = getHost();
     if (!h) return;
     h.classList.toggle('jizura-loading', !!on);
@@ -471,6 +498,7 @@
       renderer = renderer || new window.J.Renderer();
       lastDraw = -1;
       makeCanvas();
+      setLoading(false);
       notify();
       return;
     }
@@ -590,13 +618,16 @@
     const cw = host.clientWidth, ch = host.clientHeight;
     if (!cw || !ch) return false;
     const scale = Math.min(cw / p.W, ch / p.H);
-    const dpr = Math.min(cfg && cfg.getLowPower && cfg.getLowPower() ? 1 : 2, window.devicePixelRatio || 1);
+    const base = cfg && cfg.getLowPower && cfg.getLowPower() ? 1 : 2;
+    const cap = Math.min(base, perfLevel >= 4 ? 0.85 : perfLevel >= 3 ? 1 : perfLevel >= 2 ? 1.15 : perfLevel >= 1 ? 1.5 : base);
+    const dpr = Math.max(0.75, Math.min(cap, window.devicePixelRatio || 1));
     const w = Math.max(2, Math.round(p.W * scale * dpr));
     const hh = Math.max(2, Math.round(p.H * scale * dpr));
+    const sw = Math.round(p.W * scale) + 'px', sh = Math.round(p.H * scale) + 'px';
     for (const c of [canvas, canvasB]) {
       if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
-      c.style.width = Math.round(p.W * scale) + 'px';
-      c.style.height = Math.round(p.H * scale) + 'px';
+      if (c.style.width !== sw) c.style.width = sw;
+      if (c.style.height !== sh) c.style.height = sh;
     }
     return true;
   }
@@ -604,22 +635,55 @@
     if (!p || !c || !x || !window.J) return;
     try {
       renderer = renderer || new window.J.Renderer();
+      const rt = performance.now();
       renderer.frame(x, p, Math.min(t, Math.max(0, p.duration - 0.001)), {
         scale: c.width / p.W,
-        fast: !!(cfg.getLowPower && cfg.getLowPower()),
+        fast: !!(cfg.getLowPower && cfg.getLowPower()) || perfLevel >= 1,
         // 引擎自带透明通道：跳过背景/扫描线/辉光，只保留歌词与安全区特效。
         transparent: !!(st.overlay || st.fusion)
       });
+      lastRenderMs = performance.now() - rt;
+      renderTotal += lastRenderMs; renderCount++;
+      avgRenderMs = renderTotal / renderCount;
+      if (renderCount > 600) { renderTotal *= 0.5; renderCount *= 0.5; }
     } catch (e) { fail(e); }
+  }
+  function noteFrame(now) {
+    if (document.hidden || !document.hasFocus()) return;
+    if (now < perfWarmUntil) { perfAt = now; perfFrames = 0; return; }
+    if (!perfAt || now - perfAt > 2500) { perfAt = now; perfFrames = 0; return; }
+    perfFrames++;
+    const dt = now - perfAt;
+    if (dt < 1100) return;
+    fps = Math.round(perfFrames * 1000 / dt);
+    perfAt = now; perfFrames = 0;
+    if (fps < 45) { perfLow += 2; perfHigh = 0; }
+    else if (fps < 55) { perfLow++; perfHigh = 0; }
+    else if (fps >= 59) { perfHigh++; perfLow = 0; }
+    else { perfLow = perfHigh = 0; }
+    if (perfLow >= 2 && perfLevel < 4) {
+      perfLevel++; perfLow = 0; lastDraw = -1;
+      if (host) host.classList.add('jizura-perf');
+    } else if (perfHigh >= 4 && perfLevel > 0) {
+      perfLevel--; perfHigh = 0; lastDraw = -1;
+      if (perfLevel === 0 && host) host.classList.remove('jizura-perf');
+    }
   }
   function draw() {
     draws++;
     if (!active()) { lastReason = 'draw-inactive'; return; }
-    build();
+    const now = performance.now();
+    const cur = cfg.getTrack && cfg.getTrack();
+    // 计划键/歌词签名不需要每帧重算：换歌立即检查，其余 200ms 一次。
+    if (!normalPlan || !plan || (cur && keyOf(cur) !== trackKey) || now - lastBuildCheck > 200) {
+      build();
+      lastBuildCheck = now;
+    }
     const normal = normalPlan || plan;
     if (!normal) return;
     if (!makeCanvas()) return;
     if (!sizeCanvas(normal)) return;
+    syncLyricHint(cfg.getLines && cfg.getLines(), building);
     const t = Math.max(0, Number(cfg.getTime && cfg.getTime()) || 0);
     if (lastDraw === t && lastW === canvas.width && lastH === canvas.height) return;
     lastDraw = t; lastW = canvas.width; lastH = canvas.height;
@@ -629,23 +693,52 @@
     if (chorusPlan && (useChorus || fading)) renderPlan(chorusPlan, canvasB, ctxB, t);
     if (host) host.classList.toggle('jizura-chorus', useChorus);
   }
-  function loop() {
+  function loop(now) {
     if (!active()) { stop(); return; }
+    const t = now || performance.now();
+    lastRafAt = t;
+    // 目标 60fps：高刷屏上跳过高刷帧，避免无意义的额外渲染和帧时间抖动。
+    if (nextFrameAt && t < nextFrameAt - 2) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    if (!nextFrameAt || t - nextFrameAt > 100) nextFrameAt = t;
+    nextFrameAt += TARGET_FRAME_MS;
     draw();
+    lastRafAt = performance.now();
+    noteFrame(t);
     raf = requestAnimationFrame(loop);
   }
   function start() {
     if (!raf) raf = requestAnimationFrame(loop);
-    if (!fallbackTimer) fallbackTimer = setInterval(() => { if (active()) draw(); }, 250);
+    nextFrameAt = 0;
+    lastBuildCheck = 0;
+    perfWarmUntil = performance.now() + 2500;
+    lastRafAt = performance.now();
+    if (!fallbackTimer) fallbackTimer = setInterval(() => {
+      if (!active()) return;
+      // 可见时 rAF 正常就不再额外画；隐藏窗口/掉帧时才用 250ms 兜底。
+      if (document.hidden || performance.now() - lastRafAt > 450) draw();
+    }, 250);
   }
   function stop() {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (fallbackTimer) { clearInterval(fallbackTimer); fallbackTimer = 0; }
     lastDraw = -1;
     lastW = lastH = 0;
+    lastRafAt = 0;
+    nextFrameAt = 0;
+    lastBuildCheck = 0;
+    perfAt = 0; perfFrames = 0; fps = 0;
+    loading = false;
     buildSeq++;
     canvas = null; ctx = null; canvasB = null; ctxB = null;
-    if (host) { host.classList.remove('jizura-loading'); host.classList.remove('jizura-chorus'); }
+    emptyEl = null;
+    if (host) {
+      host.classList.remove('jizura-loading');
+      host.classList.remove('jizura-chorus');
+      host.classList.remove('jizura-perf');
+    }
   }
   function reroll() {
     if (!cfg || st.locked) return false;

@@ -4257,6 +4257,8 @@ async function loadLyricsIfNeeded(force) {
     state.lyrics.baseLines = rawLines;
     prefetchNextLyrics();
     prefetchQueueTracks(3);
+    // 歌词从无到有/换源后主动重建 JIZURA，避免只靠绘制循环偶发错过更新。
+    if (window.JizuraBridge) JizuraBridge.refresh();
     setTimeout(prebuildNextJizura, 800);
     if (hasLocal && localOff !== serverOff) {
       saveLyricOffset(d.key || key, useOff);
@@ -8482,6 +8484,7 @@ async function init() {
       isMVOn: () => !!(App.mv.on && state.view.name === 'nowplaying' && Player.S.track && Player.S.mode !== 'video'),
       getTrack: () => Player.S.track,
       getLines: () => (state.lyrics && state.lyrics.lines) || [],
+      getInstrumental: () => !!(state.lyrics && state.lyrics.instrumental),
       getLyricKey: () => {
         const L = state.lyrics;
         return L ? [L.source, L.quality, L.offsetMs, L.lines && L.lines.length, JSON.stringify(L.lineOffsets || {})].join('|') : '';
